@@ -46,6 +46,67 @@ const FIELD_VISIBILITY = {
 };
 
 /* =============================================
+   SYSTEM FIELD <-> DOM MAPPING
+   Lets the admin field editor control built-in fields too
+   ============================================= */
+const SYS_FIELD_WRAP = {
+  package: 'field-package', zone: 'field-zone', dma: 'field-dma', stretch: 'field-stretch',
+  pipeDia: 'field-pipeDia', layingLength: 'field-layingLength',
+  ferrule: 'field-ferrule', ballValve: 'field-ballValve', meterBox: 'field-meterBox', waterMeter: 'field-waterMeter',
+  noOfTeam: 'field-noOfTeam', manpower: 'field-manpower', workTime: 'field-workTime',
+  contractor: 'field-contractor', remark: 'field-remark'
+};
+const SYS_FIELD_INPUT = {
+  package: 'f_package', zone: 'f_zone', dma: 'f_dma', stretch: 'f_stretch',
+  pipeDia: 'f_pipeDia', layingLength: 'f_layingLength',
+  ferrule: 'f_ferrule', ballValve: 'f_ballValve', meterBox: 'f_meterBox', waterMeter: 'f_waterMeter',
+  noOfTeam: 'f_noOfTeam', manpower: 'f_manpower', workTime: 'f_workTime',
+  contractor: 'f_contractor', remark: 'f_remark'
+};
+
+/* =============================================
+   APPLY ADMIN FIELD DEFINITIONS TO THE FORM
+   Hides admin-hidden system fields, applies required + label overrides.
+   Composes on top of the laying-work visibility logic.
+   ============================================= */
+function applyFieldDefsToForm() {
+  const defs = State.fieldDefs || [];
+  defs.forEach(def => {
+    if (!def.system) return;
+    const wrapId = SYS_FIELD_WRAP[def.fieldId];
+    if (!wrapId) return;
+    const wrap = document.getElementById(wrapId);
+    if (!wrap) return;
+    const input = document.getElementById(SYS_FIELD_INPUT[def.fieldId]);
+    const adminHidden = def.visible === false;
+
+    // Admin-hidden always wins: remove from form + exclude from submit/validation
+    wrap.classList.toggle('admin-hidden', adminHidden);
+    if (input && adminHidden) {
+      input.disabled = true;
+      input.required = false;
+    }
+
+    // Stretch keeps its own (laying-work dependent) required + marker logic
+    if (def.fieldId === 'stretch') return;
+
+    // For fields currently shown & enabled by laying-work, honour admin "required"
+    if (!adminHidden && input && !input.disabled) {
+      input.required = !!def.required;
+    }
+
+    // Honour admin label rename in the form
+    const label = wrap.querySelector('label');
+    if (label) {
+      const marker = def.required
+        ? '<span class="req">*</span>'
+        : '<span class="opt">optional</span>';
+      label.innerHTML = AppUtils.esc(def.label) + ' ' + marker;
+    }
+  });
+}
+
+/* =============================================
    S.NO COUNTER
    ============================================= */
 async function getNextSNo() {
@@ -194,6 +255,9 @@ function updateFieldVisibility() {
 
   // Update custom admin fields visibility
   updateCustomFieldsVisibility(layingWork);
+
+  // Honour admin field-editor visibility/required/labels (composes on top)
+  applyFieldDefsToForm();
 }
 
 /* =============================================
@@ -329,41 +393,65 @@ function loadCustomFieldsIntoForm(record) {
 
 /* =============================================
    FORM DATA GATHERING
+   Produces the canonical record shape used across reports,
+   dashboard and export (packageNo / zoneNo / zoneName / dma / …).
+   Only includes fields that are currently visible & enabled.
    ============================================= */
 function gatherFormData() {
   const layingWork = document.getElementById('f_laying').value;
+  const enabled = id => { const el = document.getElementById(id); return !!(el && !el.disabled); };
+  const text = id => { const el = document.getElementById(id); return el && !el.disabled ? String(el.value).trim() : ''; };
+  const num = id => { const el = document.getElementById(id); return el && !el.disabled ? AppUtils.cleanNum(el.value) : 0; };
+
+  const packageNo = text('f_package');
+  const zoneNo = text('f_zone');
+  const dma = text('f_dma');
+
+  // Resolve human-readable zone name from master data
+  let zoneName = '';
+  if (packageNo && zoneNo) {
+    const match = MASTER_DATA.find(r => String(r.p) === String(packageNo) && String(r.zn) === String(zoneNo));
+    if (match) zoneName = match.z;
+  }
+
   const data = {
     sno: document.getElementById('f_sno').value,
     date: document.getElementById('f_date').value,
     month: document.getElementById('f_month').value,
     workType: document.getElementById('f_worktype').value,
     layingWork: layingWork,
-    contractor: document.getElementById('f_contractor').value,
-    noOfTeam: AppUtils.cleanNum(document.getElementById('f_noOfTeam').value),
-    manpower: AppUtils.cleanNum(document.getElementById('f_manpower').value),
-    workTime: AppUtils.cleanNum(document.getElementById('f_workTime').value),
-    remark: document.getElementById('f_remark').value.trim(),
+    remark: enabled('f_remark') ? text('f_remark') : '',
     customFields: {}
   };
 
-  // Conditionally add fields based on laying work
-  const config = FIELD_VISIBILITY[layingWork];
-  if (config && config.fields) {
-    config.fields.show.forEach(fieldId => {
-      const el = document.getElementById(fieldId);
-      if (el && !el.disabled) {
-        const key = fieldId.replace('f_', '');
-        if (el.type === 'number' || el.tagName === 'SELECT') {
-          data[key] = el.type === 'number' ? AppUtils.cleanNum(el.value) : el.value;
-        } else {
-          data[key] = el.value;
-        }
-      }
-    });
-  }
+  // Location
+  if (enabled('f_package')) data.packageNo = packageNo;
+  if (enabled('f_zone')) data.zoneNo = zoneNo;
+  if (zoneName) data.zoneName = zoneName;
+  if (enabled('f_dma')) data.dma = dma;
+  if (enabled('f_stretch')) data.stretch = text('f_stretch');
 
-  // Add custom fields
+  // Pipe specification
+  if (enabled('f_pipeDia')) data.pipeDia = text('f_pipeDia');
+  if (enabled('f_layingLength')) data.layingLength = num('f_layingLength');
+
+  // Fittings & meters
+  if (enabled('f_ferrule')) data.ferrule = num('f_ferrule');
+  if (enabled('f_ballValve')) data.ballValve = num('f_ballValve');
+  if (enabled('f_meterBox')) data.meterBox = num('f_meterBox');
+  if (enabled('f_waterMeter')) data.waterMeter = num('f_waterMeter');
+
+  // Manpower & time
+  if (enabled('f_noOfTeam')) data.noOfTeam = num('f_noOfTeam');
+  if (enabled('f_manpower')) data.manpower = num('f_manpower');
+  if (enabled('f_workTime')) data.workTime = num('f_workTime');
+
+  // Contractor
+  if (enabled('f_contractor')) data.contractor = text('f_contractor');
+
+  // Custom admin fields — store both nested (for export) and top-level (for edit reload)
   data.customFields = gatherCustomFieldsData();
+  Object.assign(data, data.customFields);
 
   return data;
 }
@@ -630,6 +718,7 @@ async function init() {
     populateZones();
     renderCustomFields();
     updateFieldVisibility();
+    applyFieldDefsToForm();
     await refreshSNo();
   });
 
@@ -637,6 +726,7 @@ async function init() {
   window.addEventListener('fielddefs:changed', () => {
     renderCustomFields();
     updateFieldVisibility();
+    applyFieldDefsToForm();
   });
 
   // Listen for navigation

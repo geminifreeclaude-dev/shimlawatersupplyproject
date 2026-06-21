@@ -40,11 +40,13 @@ async function initializeDefaultFields() {
   try {
     const existing = await DataService.getAll(COLLECTIONS.FIELD_DEFS);
     if (existing.length === 0) {
-      // Save default field definitions
+      // Save default field definitions and keep their generated IDs
+      const saved = [];
       for (const def of DEFAULT_FIELD_DEFS) {
-        await DataService.add(COLLECTIONS.FIELD_DEFS, def);
+        const ref = await DataService.add(COLLECTIONS.FIELD_DEFS, def);
+        saved.push({ id: ref.id, ...def });
       }
-      State.fieldDefs = [...DEFAULT_FIELD_DEFS];
+      State.fieldDefs = saved;
       AppUtils.toast('Default field definitions initialized.');
     }
   } catch (e) {
@@ -137,6 +139,7 @@ function renderFieldList() {
 
   container.innerHTML = fieldDefs.map((f, index) => {
     const isSystem = f.system === true;
+    const isHidden = f.visible === false;
     const typeClass = `type-${f.type}`;
     const sectionClass = `section-${f.section || 'custom'}`;
     const sectionLabels = {
@@ -144,10 +147,11 @@ function renderFieldList() {
       fittings: 'Fittings', manpower: 'Manpower',
       contractor: 'Contractor', remarks: 'Remarks', custom: 'Custom'
     };
+    const key = f.id || f.fieldId;
 
     return `
-      <div class="field-def-item ${isSystem ? 'system-field' : ''}" data-field-id="${f.id || f.fieldId}" data-index="${index}" draggable="${!isSystem}">
-        <div class="field-def-drag-handle" style="${isSystem ? 'opacity:0.4;' : ''}">
+      <div class="field-def-item ${isSystem ? 'system-field' : ''} ${isHidden ? 'is-hidden-field' : ''}" data-field-id="${key}" data-index="${index}" draggable="true">
+        <div class="field-def-drag-handle" title="Drag to reorder">
           <i class="fa-solid fa-grip-vertical"></i>
         </div>
         <div class="field-def-info">
@@ -155,6 +159,7 @@ function renderFieldList() {
             ${AppUtils.esc(f.label)}
             ${f.required ? '<span class="fd-required-badge">Required</span>' : ''}
             ${f.layingWork ? `<span class="laying-filter-badge">${AppUtils.esc(f.layingWork)}</span>` : ''}
+            ${isHidden ? '<span class="fd-hidden-badge">Hidden</span>' : ''}
           </div>
           <div class="fd-meta">
             <span class="section-badge ${sectionClass}">${sectionLabels[f.section] || f.section}</span>
@@ -163,27 +168,30 @@ function renderFieldList() {
         </div>
         <div class="field-def-type-badge ${typeClass}">${f.type}</div>
         <div class="field-def-actions">
-          ${!isSystem ? `
-            <button class="visibility-toggle" data-id="${f.id || f.fieldId}" title="${f.visible !== false ? 'Hide' : 'Show'} field">
-              <i class="fa-solid ${f.visible !== false ? 'fa-eye' : 'fa-eye-slash'}"></i>
-            </button>
-            <button class="delete" data-id="${f.id || f.fieldId}" title="Delete field">
-              <i class="fa-solid fa-trash"></i>
-            </button>
-          ` : '<span style="font-size:10px; color:var(--app-muted-2); padding:6px;">System</span>'}
+          <button class="edit" data-id="${key}" title="Edit field">
+            <i class="fa-solid fa-pen"></i>
+          </button>
+          <button class="visibility-toggle" data-id="${key}" title="${isHidden ? 'Show in form' : 'Hide from form'}">
+            <i class="fa-solid ${isHidden ? 'fa-eye-slash' : 'fa-eye'}"></i>
+          </button>
+          ${!isSystem
+            ? `<button class="delete" data-id="${key}" title="Delete field"><i class="fa-solid fa-trash"></i></button>`
+            : `<span class="fd-system-tag" title="Built-in field — can be edited &amp; hidden, but not deleted">SYS</span>`}
         </div>
       </div>
     `;
   }).join('');
 
-  // Attach drag events
-  if (!isSystem) setupDragAndDrop();
+  // Drag-and-drop reorder (all fields, including system)
+  setupDragAndDrop();
 
-  // Attach action events
-  container.querySelectorAll('.visibility-toggle').forEach(btn => {
+  // Action handlers
+  container.querySelectorAll('.field-def-actions .edit').forEach(btn => {
+    btn.addEventListener('click', () => openFieldEditor(btn.dataset.id));
+  });
+  container.querySelectorAll('.field-def-actions .visibility-toggle').forEach(btn => {
     btn.addEventListener('click', () => toggleFieldVisibility(btn.dataset.id));
   });
-
   container.querySelectorAll('.field-def-actions .delete').forEach(btn => {
     btn.addEventListener('click', () => deleteField(btn.dataset.id));
   });
@@ -195,7 +203,7 @@ function renderFieldList() {
 let dragSrcEl = null;
 
 function setupDragAndDrop() {
-  const items = document.querySelectorAll('.field-def-item:not(.system-field)');
+  const items = document.querySelectorAll('.field-def-item');
 
   items.forEach(item => {
     item.addEventListener('dragstart', handleDragStart);
@@ -346,6 +354,90 @@ async function deleteField(fieldId) {
 }
 
 /* =============================================
+   EDIT FIELD  (admin full control over existing fields)
+   ============================================= */
+let editingFieldKey = null;
+
+function openFieldEditor(key) {
+  const f = (State.fieldDefs || []).find(x => (x.id || x.fieldId) === key);
+  if (!f) return;
+  editingFieldKey = key;
+
+  document.getElementById('modal-field-edit-title').textContent = f.system ? 'Edit Built-in Field' : 'Edit Field';
+  document.getElementById('fe_label').value = f.label || '';
+  document.getElementById('fe_fieldId').value = f.fieldId || '';
+  document.getElementById('fe_fieldId').disabled = true;          // ID locked — changing it would orphan saved data
+
+  const typeSel = document.getElementById('fe_type');
+  typeSel.value = f.type || 'text';
+  typeSel.disabled = !!f.system;                                  // built-in inputs are hard-coded in the form
+
+  document.getElementById('fe_section').value = f.section || 'custom';
+  document.getElementById('fe_layingWork').value = f.layingWork || '';
+  document.getElementById('fe_order').value = (f.order != null ? f.order : 0);
+  document.getElementById('fe_required').checked = !!f.required;
+  document.getElementById('fe_visible').checked = f.visible !== false;
+  document.getElementById('fe_options').value = f.options || '';
+
+  toggleEditOptionsRow();
+  openModal('modal-field-edit');
+}
+
+function toggleEditOptionsRow() {
+  const row = document.getElementById('fe_optionsRow');
+  if (!row) return;
+  row.style.display = document.getElementById('fe_type').value === 'dropdown' ? 'block' : 'none';
+}
+
+async function saveFieldEdit(e) {
+  if (e) e.preventDefault();
+  if (!editingFieldKey) return;
+
+  const idx = (State.fieldDefs || []).findIndex(x => (x.id || x.fieldId) === editingFieldKey);
+  if (idx === -1) return;
+  const f = State.fieldDefs[idx];
+
+  const label = document.getElementById('fe_label').value.trim();
+  if (!label) { AppUtils.toast('Field label is required.', true); return; }
+
+  const updates = {
+    label,
+    section: document.getElementById('fe_section').value,
+    order: parseInt(document.getElementById('fe_order').value) || 0,
+    required: document.getElementById('fe_required').checked,
+    visible: document.getElementById('fe_visible').checked,
+    layingWork: document.getElementById('fe_layingWork').value || ''
+  };
+
+  // Type + options are editable for custom fields only
+  if (!f.system) {
+    updates.type = document.getElementById('fe_type').value;
+    updates.options = updates.type === 'dropdown'
+      ? document.getElementById('fe_options').value.trim()
+      : '';
+  } else if (f.type === 'dropdown') {
+    updates.options = document.getElementById('fe_options').value.trim();
+  }
+
+  const btn = document.getElementById('fe_save');
+  AppUtils.setButtonLoading(btn, true);
+  try {
+    if (f.id) await DataService.update(COLLECTIONS.FIELD_DEFS, f.id, updates);
+    State.fieldDefs[idx] = Object.assign({}, f, updates);
+    closeModal('modal-field-edit');
+    renderFieldList();
+    window.dispatchEvent(new CustomEvent('fielddefs:changed'));
+    AppUtils.toast(`Field "${label}" updated.`);
+  } catch (err) {
+    console.error('Edit field error:', err);
+    AppUtils.toast('Could not update field. Try again.', true);
+  } finally {
+    AppUtils.setButtonLoading(btn, false);
+    editingFieldKey = null;
+  }
+}
+
+/* =============================================
    MODAL HELPERS
    ============================================= */
 function openModal(id) {
@@ -461,6 +553,18 @@ async function init() {
   if (addFieldForm) {
     addFieldForm.addEventListener('submit', addCustomField);
   }
+
+  // Edit field modal
+  const feType = document.getElementById('fe_type');
+  if (feType) feType.addEventListener('change', toggleEditOptionsRow);
+  const feSave = document.getElementById('fe_save');
+  if (feSave) feSave.addEventListener('click', saveFieldEdit);
+  const feCancel = document.getElementById('fe_cancel');
+  if (feCancel) feCancel.addEventListener('click', () => closeModal('modal-field-edit'));
+  const feClose = document.getElementById('fe_close');
+  if (feClose) feClose.addEventListener('click', () => closeModal('modal-field-edit'));
+  const feOverlay = document.getElementById('modal-field-edit');
+  if (feOverlay) feOverlay.addEventListener('click', (e) => { if (e.target === feOverlay) closeModal('modal-field-edit'); });
 
   // Save settings
   const saveSettingsBtn = document.getElementById('saveSettingsBtn');

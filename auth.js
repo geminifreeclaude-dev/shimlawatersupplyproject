@@ -41,8 +41,8 @@ if (!window.AppState) window.AppState = State;
    CONSTANTS
    ============================================= */
 const EMAIL_DOMAIN = "@sml.com";
-const ADMIN_USERNAME = "sml.admin";
-const ADMIN_BOOTSTRAP_PASSWORD = "sml@54321";
+const ADMIN_USERNAME = "admin";
+const ADMIN_BOOTSTRAP_PASSWORD = "admin@54321";
 
 /* =============================================
    UTILITIES
@@ -170,8 +170,7 @@ const Auth = {
       return;
     }
 
-    const rawUsername = username.trim().toLowerCase();
-const email = rawUsername === 'sml.admin' ? 'sml.admin@sml.com' : rawUsername;
+    const email = Utils.usernameToEmail(username);
     Utils.setButtonLoading(btn, true);
 
     try {

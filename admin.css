@@ -342,3 +342,12 @@
     padding: 2px 6px;
   }
 }
+
+/* ============================================================
+   ADMIN FIELD EDITOR — full control (appended)
+   System fields are now editable, hideable and reorderable.
+   ============================================================ */
+.field-def-item.system-field { cursor: grab; opacity: 1; }
+.field-def-item.system-field:active { cursor: grabbing; }
+.field-def-item.system-field .field-def-drag-handle { cursor: grab; opacity: 1; }
+.field-def-actions button.edit:hover { background: var(--app-sky-light); color: var(--app-sky); }

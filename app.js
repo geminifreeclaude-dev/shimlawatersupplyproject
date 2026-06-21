@@ -121,6 +121,28 @@ const AppUtils = {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   },
 
+  // Validate a numeric PIN (4-10 digits) — used by engineer create/update + login
+  isNumericPin(pin) {
+    return /^\d{4,10}$/.test(String(pin || ''));
+  },
+
+  // Full-screen busy overlay that blocks taps during async work
+  showBusy(text) {
+    const o = document.getElementById('busy-overlay');
+    if (!o) return;
+    const t = document.getElementById('busy-text');
+    if (t && text) t.textContent = text;
+    o.classList.add('show');
+    o.setAttribute('aria-hidden', 'false');
+  },
+
+  hideBusy() {
+    const o = document.getElementById('busy-overlay');
+    if (!o) return;
+    o.classList.remove('show');
+    o.setAttribute('aria-hidden', 'true');
+  },
+
   toast(title, isErr = false) {
     const container = document.getElementById('toast-container');
     if (!container) return;
@@ -296,34 +318,36 @@ function setupEventListeners() {
 /* =============================================
    APP BOOT
    ============================================= */
+async function loadAllData() {
+  const results = await DataService.loadMultiple([
+    { key: 'engineers', collectionName: COLLECTIONS.ENGINEERS, options: { orderBy: 'name' } },
+    { key: 'dprs', collectionName: COLLECTIONS.DPR, options: { orderBy: 'date' } },
+    { key: 'fieldDefs', collectionName: COLLECTIONS.FIELD_DEFS, options: { orderBy: 'order' } },
+    { key: 'settings', collectionName: COLLECTIONS.SETTINGS }
+  ]);
+
+  State.engineers = results.engineers || [];
+  State.dprs = results.dprs || [];
+  State.fieldDefs = results.fieldDefs || [];
+
+  // Process settings
+  const settingsArr = results.settings || [];
+  if (settingsArr.length > 0) {
+    const s = settingsArr[0];
+    State.settings = {
+      snoStart: s.snoStart || 1,
+      pageSize: s.pageSize || 50
+    };
+  }
+
+  // Reverse DPRs for newest first
+  State.dprs.reverse();
+  State.dataLoaded = true;
+}
+
 async function bootApp() {
   try {
-    // Load all data in parallel
-    const results = await DataService.loadMultiple([
-      { key: 'engineers', collectionName: COLLECTIONS.ENGINEERS, options: { orderBy: 'name' } },
-      { key: 'dprs', collectionName: COLLECTIONS.DPR, options: { orderBy: 'date' } },
-      { key: 'fieldDefs', collectionName: COLLECTIONS.FIELD_DEFS, options: { orderBy: 'order' } },
-      { key: 'settings', collectionName: COLLECTIONS.SETTINGS }
-    ]);
-
-    State.engineers = results.engineers || [];
-    State.dprs = results.dprs || [];
-    State.fieldDefs = results.fieldDefs || [];
-
-    // Process settings
-    const settingsArr = results.settings || [];
-    if (settingsArr.length > 0) {
-      const s = settingsArr[0];
-      State.settings = {
-        snoStart: s.snoStart || 1,
-        pageSize: s.pageSize || 50
-      };
-    }
-
-    // Reverse DPRs for newest first
-    State.dprs.reverse();
-
-    State.dataLoaded = true;
+    await loadAllData();
 
     // Show app
     hideLoading();
@@ -363,10 +387,28 @@ async function bootApp() {
 }
 
 /* =============================================
-   AUTH EVENT LISTENER
+   AUTH + REFRESH LISTENERS
    ============================================= */
-window.addEventListener('auth:login', (e) => {
+window.addEventListener('auth:login', () => {
   bootApp();
+});
+
+// Refresh button now actually reloads from Firebase and re-renders
+window.addEventListener('app:refresh', async () => {
+  if (!State.currentRole) return;
+  AppUtils.showBusy('Refreshing data…');
+  try {
+    await loadAllData();
+    window.dispatchEvent(new CustomEvent('fielddefs:changed'));
+    window.dispatchEvent(new CustomEvent('dpr:changed'));
+    navigateTo(State.currentPage || 'entry');
+    AppUtils.toast('Data refreshed.');
+  } catch (e) {
+    console.error('Refresh error:', e);
+    AppUtils.toast('Could not refresh data.', true);
+  } finally {
+    AppUtils.hideBusy();
+  }
 });
 
 /* =============================================

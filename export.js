@@ -138,7 +138,53 @@ function getColumnDefinitions() {
   columns.push({ key: 'engineerName', label: 'Submitted By', width: 18 });
   columns.push({ key: 'createdAt', label: 'Submitted At', width: 18 });
 
+  // Honour admin-renamed labels for built-in columns
+  const FIELDID_BY_COLKEY = {
+    sno: 'sno', date: 'date', month: 'month', workType: 'worktype', layingWork: 'layingWork',
+    packageNo: 'package', zoneName: 'zone', dma: 'dma', stretch: 'stretch',
+    pipeDia: 'pipeDia', layingLength: 'layingLength',
+    ferrule: 'ferrule', ballValve: 'ballValve', meterBox: 'meterBox', waterMeter: 'waterMeter',
+    noOfTeam: 'noOfTeam', manpower: 'manpower', workTime: 'workTime',
+    contractor: 'contractor', remark: 'remark'
+  };
+  columns.forEach(c => {
+    if (c.custom) return;
+    const fid = FIELDID_BY_COLKEY[c.key];
+    if (!fid) return;
+    const def = fieldDefs.find(f => f.fieldId === fid);
+    if (def && def.label) c.label = def.label;
+  });
+
   return columns;
+}
+
+/* =============================================
+   VALUE EXTRACTION
+   ============================================= */
+function fmtTimestamp(ts) {
+  if (!ts) return '';
+  try {
+    if (typeof ts.toDate === 'function') return ts.toDate().toLocaleString();
+    if (ts.seconds != null) return new Date(ts.seconds * 1000).toLocaleString();
+  } catch (_) {}
+  return typeof ts === 'string' ? ts : '';
+}
+
+function cellValue(col, r) {
+  let val;
+  if (col.custom) {
+    val = (r.customFields && r.customFields[col.key] != null)
+      ? r.customFields[col.key]
+      : (r[col.key] != null ? r[col.key] : '');
+  } else if (col.key === 'engineerName') {
+    val = r.engineerName || r.createdByName || '';
+  } else if (col.key === 'createdAt') {
+    val = fmtTimestamp(r.createdAt);
+  } else {
+    val = r[col.key];
+    if (val === undefined || val === null) val = '';
+  }
+  return val;
 }
 
 /* =============================================
@@ -159,16 +205,7 @@ function exportCSV() {
 
   // Data
   for (const r of rows) {
-    const line = columns.map(col => {
-      let val;
-      if (col.custom && r.customFields) {
-        val = r.customFields[col.key] || '';
-      } else {
-        val = r[col.key];
-        if (val === undefined || val === null) val = '';
-      }
-      return csvField(val);
-    });
+    const line = columns.map(col => csvField(cellValue(col, r)));
     lines.push(line.join(','));
   }
 
@@ -212,16 +249,7 @@ function exportExcel() {
 
   // Data rows
   for (const r of rows) {
-    const row = columns.map(col => {
-      let val;
-      if (col.custom && r.customFields) {
-        val = r.customFields[col.key] || '';
-      } else {
-        val = r[col.key];
-        if (val === undefined || val === null) val = '';
-      }
-      return val;
-    });
+    const row = columns.map(col => cellValue(col, r));
     data.push(row);
   }
 

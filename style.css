@@ -1239,3 +1239,77 @@ table.log tbody tr:hover { background: #FAFCFB; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ============================================================
+   PWA · BRAND LOGO · BUSY OVERLAY · INSTALL · ADMIN ENHANCEMENTS
+   (appended)
+   ============================================================ */
+
+/* Shared SVG drop logo */
+.brand-logo { display: block; width: 100%; height: 100%; }
+.loader-logo, .login-logo { overflow: hidden; }
+.loader-logo .brand-logo,
+.login-logo .brand-logo { width: 58%; height: 58%; margin: auto; color: #fff; }
+.loader-logo, .login-logo { display: flex; align-items: center; justify-content: center; }
+
+/* Topbar logo + left cluster */
+.topbar-inner { align-items: center; }
+.topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar-logo {
+  width: 42px; height: 42px; border-radius: 11px; flex: none;
+  background: rgba(255,255,255,.16);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
+  display: flex; align-items: center; justify-content: center;
+}
+.topbar-logo .brand-logo { width: 60%; height: 60%; color: #fff; }
+
+/* Install buttons */
+.install-btn[hidden] { display: none !important; }
+.install-btn { gap: 6px; }
+@media (max-width: 560px) { #installBtnTop .install-label { display: none; } }
+
+/* Busy overlay — blocks taps while data loads */
+#busy-overlay {
+  position: fixed; inset: 0; z-index: 990;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(8,20,19,.45); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  touch-action: none;
+}
+#busy-overlay.show { display: flex; }
+.busy-card {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--app-surface); color: var(--app-ink);
+  padding: 14px 20px; border-radius: 12px;
+  box-shadow: var(--shadow-xl); font-weight: 600; font-size: 14px;
+}
+.busy-spinner i { color: var(--app-teal); font-size: 18px; }
+
+/* Loading screen blocks touches until released */
+#loading-screen { touch-action: none; }
+
+/* iOS install steps */
+.ios-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 12px; }
+.ios-steps li { font-size: 13.5px; color: var(--app-ink); line-height: 1.5; }
+.ios-steps i { color: var(--app-teal); margin: 0 2px; }
+
+/* Admin-controlled hiding of built-in fields in the DPR form */
+.admin-hidden { display: none !important; }
+
+/* Field-editor badges / states */
+.fd-hidden-badge {
+  display: inline-flex; align-items: center; padding: 1px 6px; margin-left: 6px;
+  border-radius: 3px; background: var(--app-slate-light); color: var(--app-slate);
+  font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+}
+.fd-system-tag { font-size: 10px; color: var(--app-muted-2); padding: 6px; font-weight: 700; letter-spacing: .03em; }
+.field-def-item.is-hidden-field { opacity: .6; }
+
+/* Notch / safe-area padding */
+.topbar { padding-top: calc(18px + env(safe-area-inset-top)); }
+.app-content { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+
+/* Slightly larger tap targets on phones */
+@media (max-width: 480px) {
+  .sw-btn { padding: 12px 16px; }
+  .icon-btn-sm { padding: 8px; }
+}

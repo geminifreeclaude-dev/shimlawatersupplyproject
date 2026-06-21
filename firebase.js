@@ -5,8 +5,12 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
+import { getAnalytics, isSupported as isAnalyticsSupported } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-analytics.js";
 import {
-  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  memoryLocalCache,
   collection,
   addDoc,
   getDocs,
@@ -19,7 +23,6 @@ import {
   where,
   orderBy,
   serverTimestamp,
-  enableIndexedDbPersistence,
   onSnapshot
 } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
@@ -38,7 +41,25 @@ const firebaseConfig = {
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
-const db = getFirestore(firebaseApp);
+
+// Firestore with offline persistence (multi-tab safe). Falls back to
+// in-memory cache if IndexedDB is unavailable (e.g. private browsing).
+let db;
+try {
+  db = initializeFirestore(firebaseApp, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  });
+} catch (e) {
+  console.warn('Persistent cache unavailable, using in-memory cache:', e);
+  db = initializeFirestore(firebaseApp, { localCache: memoryLocalCache() });
+}
+
+// Optional analytics — only initialised where the environment supports it,
+// so it can never break the app (file://, no cookies, etc.).
+let analytics = null;
+isAnalyticsSupported()
+  .then((ok) => { if (ok) { try { analytics = getAnalytics(firebaseApp); } catch (_) {} } })
+  .catch(() => {});
 
 /* =============================================
    COLLECTION NAMES
@@ -213,19 +234,9 @@ const DataService = {
 };
 
 /* =============================================
-   INITIALIZE PERSISTENCE
+   OFFLINE PERSISTENCE
+   Configured at initialization above via persistentLocalCache.
    ============================================= */
-try {
-  enableIndexedDbPersistence(db).catch((err) => {
-    if (err.code === 'failed-precondition') {
-      console.warn('Firebase persistence: multiple tabs open');
-    } else if (err.code === 'unimplemented') {
-      console.warn('Firebase persistence: browser not supported');
-    }
-  });
-} catch (e) {
-  console.warn('Persistence init error:', e);
-}
 
 /* =============================================
    MASTER DATA
@@ -281,6 +292,7 @@ export {
   firebaseApp,
   auth,
   db,
+  analytics,
   onAuthStateChanged,
   signOut,
   COLLECTIONS,
